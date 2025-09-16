@@ -99,7 +99,17 @@ class CeleryConfig:
 
 CELERY_CONFIG = CeleryConfig
 
-FEATURE_FLAGS = {"ALERT_REPORTS": True}
+FEATURE_FLAGS = {
+    "ALERT_REPORTS": True,
+    # Enable Embedded Superset to allow dashboard embedding
+    "EMBEDDED_SUPERSET": True,
+    # Enable guest token for dashboard embedding
+    "ENABLE_GUEST_TOKEN": True,
+
+    "DASHBOARD_NATIVE_FILTERS": True,
+    "DASHBOARD_NATIVE_FILTERS_SET": True,
+    "DASHBOARD_CROSS_FILTERS": True,
+}
 ALERT_REPORTS_NOTIFICATION_DRY_RUN = True
 WEBDRIVER_BASEURL = f"http://superset_app{os.environ.get('SUPERSET_APP_ROOT', '/')}/"  # When using docker compose baseurl should be http://superset_nginx{ENV{BASEPATH}}/  # noqa: E501
 # The base URL for the email report hyperlinks.
@@ -110,6 +120,71 @@ SQLLAB_CTAS_NO_LIMIT = True
 
 log_level_text = os.getenv("SUPERSET_LOG_LEVEL", "INFO")
 LOG_LEVEL = getattr(logging, log_level_text.upper(), logging.INFO)
+
+# -----------------------------------------------------------------------------
+# Embedded Superset (Guest Token) configuration
+# -----------------------------------------------------------------------------
+
+# Strong secret for signing/validating guest JWTs (use env var in prod)
+GUEST_TOKEN_JWT_SECRET = os.environ.get(
+    "SUPERSET_GUEST_TOKEN_SECRET", "Superset_Guest_Secret_7vA2wV4n!RkCuKbZ3yHq"
+)
+
+# Algorithm and expiration (in seconds) for guest tokens
+GUEST_TOKEN_JWT_ALGO = "HS256"
+GUEST_TOKEN_JWT_EXP_SECONDS = int(os.environ.get("GUEST_TOKEN_TTL_SECONDS", "300"))
+
+# Optional audience validation for self-signed guest tokens
+# Require a fixed audience for guest tokens to avoid host-based mismatches
+GUEST_TOKEN_JWT_AUDIENCE = os.environ.get("SUPERSET_GUEST_TOKEN_AUD") or "localhost:8088"
+
+# Header name used by the iframe to pass the guest token
+GUEST_TOKEN_HEADER_NAME = os.environ.get("SUPERSET_GUEST_TOKEN_HEADER", "X-GuestToken")
+
+
+# -----------------------------------------------------------------------------
+# CORS and CSP to allow embedding from your React host(s)
+# -----------------------------------------------------------------------------
+
+ENABLE_CORS = True
+
+_cors_origins_env = os.environ.get(
+    "SUPERSET_CORS_ORIGINS",
+    "http://localhost:3000,http://127.0.0.1:3000",
+)
+_cors_origins = [o.strip() for o in _cors_origins_env.split(",") if o.strip()]
+
+CORS_OPTIONS = {
+    "supports_credentials": True,
+    "resources": [r"/api/*", r"/security/guest_token"],
+    "origins": _cors_origins,
+    # Ensure browser can send/receive the guest token header
+    "allow_headers": ["X-GuestToken", "Content-Type", "Authorization"],
+    "expose_headers": ["X-GuestToken"],
+}
+
+# Enable Flask-Talisman and allow specified origins to frame Superset
+TALISMAN_ENABLED = True
+_frame_ancestors = ["'self'", *_cors_origins]
+TALISMAN_CONFIG = {
+    "content_security_policy": {
+        "frame-ancestors": _frame_ancestors,
+    },
+    # Disable the X-Frame-Options header; rely on CSP frame-ancestors instead
+    "frame_options": None,
+    "force_https": False,
+}
+
+# In debug/dev, make sure we also disable X-Frame-Options and allow our origins
+TALISMAN_DEV_CONFIG = {
+    "content_security_policy": {
+        "frame-ancestors": _frame_ancestors,
+    },
+    "frame_options": None,
+    "force_https": False,
+}
+
+CONTENT_SECURITY_POLICY_WARNING = False
 
 if os.getenv("CYPRESS_CONFIG") == "true":
     # When running the service as a cypress backend, we need to import the config
